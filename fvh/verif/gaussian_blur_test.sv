@@ -63,6 +63,7 @@ class file_test extends base_test;
       if (file_seq == null) begin
             `uvm_fatal("FILE_SEQ_NULL", "File_seq is null!")
       end
+      file_seq.ral = env.ral;
       file_seq.start(env.agent.seqr);
       phase.drop_objection(this);
       phase.phase_done.set_drain_time(this, 200us);
@@ -94,6 +95,7 @@ class rand_test extends base_test;
       if (rand_seq == null) begin
             `uvm_fatal("RAND_SEQ_NULL", "Rand_seq is null!")
       end
+      rand_seq.ral = env.ral;
       rand_seq.start(env.agent.seqr);
       phase.drop_objection(this);
       phase.phase_done.set_drain_time(this, 200us);

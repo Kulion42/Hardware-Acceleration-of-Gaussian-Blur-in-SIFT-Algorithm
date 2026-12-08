@@ -9,6 +9,7 @@ package seq_pkg;
 	
 	import agent_pkg::gaussian_blur_seq_item;
 	import agent_pkg::gaussian_blur_sequencer;
+	import ral_pkg::gaussian_blur_reg_block;
 	`include "gaussian_blur_seq.sv"
 	
 endpackage : seq_pkg

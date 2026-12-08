@@ -10,6 +10,7 @@ package test_pkg;
 	import agent_pkg::*;
 	import seq_pkg::*;
 	import gaussian_blur_config_pkg::*;   
+	import ral_pkg::*;
 
 	`include "scoreboard.sv" 
 	`include "env.sv"   

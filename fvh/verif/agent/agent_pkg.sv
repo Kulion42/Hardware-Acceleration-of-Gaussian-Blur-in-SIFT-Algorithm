@@ -15,6 +15,7 @@ package agent_pkg;
     `include "driver.sv"
     `include "monitor.sv"
     `include "agent.sv"
+    `include "reg_adapter.sv"
 endpackage : agent_pkg
 
 `endif

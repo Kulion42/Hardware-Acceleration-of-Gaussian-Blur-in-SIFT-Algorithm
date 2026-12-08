@@ -54,6 +54,7 @@ set_property SOURCE_SET sources_1 [get_filesets sim_1]
 # Add common verification files (adjust as needed)
 add_files -fileset sim_1 -norecurse ../verif/agent/agent_pkg.sv
 add_files -fileset sim_1 -norecurse ../verif/config/gaussian_blur_config_pkg.sv
+add_files -fileset sim_1 -norecurse ../verif/ral/ral_pkg.sv
 add_files -fileset sim_1 -norecurse ../verif/sequences/seq_pkg.sv
 add_files -fileset sim_1 -norecurse ../verif/test_pkg.sv
 add_files -fileset sim_1 -norecurse ../verif/gaussian_blur_if.sv

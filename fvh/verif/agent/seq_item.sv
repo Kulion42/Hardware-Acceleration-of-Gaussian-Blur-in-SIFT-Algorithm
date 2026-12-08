@@ -20,8 +20,16 @@
     
     parameter C_S00_AXI_DATA_WIDTH = 32;
     parameter C_S00_AXI_ADDR_WIDTH = 5;
+
+    typedef enum bit {
+        AXI_READ,
+        AXI_WRITE
+    } axi_op_t;
     
-class gaussian_blur_seq_item extends uvm_sequence_item;    
+class gaussian_blur_seq_item extends uvm_sequence_item;  
+
+    //Type of operation
+    rand axi_op_t axi_op;
     
     //Control signal
     rand logic bram_axi_ctrl;
@@ -55,6 +63,9 @@ class gaussian_blur_seq_item extends uvm_sequence_item;
     rand logic s00_axi_rready;
 
     `uvm_object_utils_begin(gaussian_blur_seq_item)
+
+        `uvm_field_enum(axi_op_t, axi_op, UVM_DEFAULT)
+        `uvm_field_int(bram_axi_ctrl, UVM_DEFAULT)
     
 		`uvm_field_int(main_bram_a_en_i, UVM_DEFAULT)	   
 		`uvm_field_int(main_bram_a_we_i, UVM_DEFAULT)
@@ -86,10 +97,7 @@ class gaussian_blur_seq_item extends uvm_sequence_item;
    	//Constraint for write enabling bytes bram 
    	constraint main_bram_we_constr {main_bram_a_we_i inside {4'b1111, 4'b0000};}
    	
-   	//Constraint for write enabling bytes axi
-   	constraint axi_wstrb_constr {s00_axi_wstrb inside {4'b1111, 4'b0000};}
-   	
-   	//Constraint for bram adress
+   	//Constraint for bram address
    	constraint main_bram_addr_constr {main_bram_a_addr_i < 4*BRAM_SIZE; }
    	
    	//Constraints for bram data
