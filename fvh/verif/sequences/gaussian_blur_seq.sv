@@ -16,11 +16,14 @@ class gaussian_blur_base_seq extends uvm_sequence#(gaussian_blur_seq_item);
 
    `uvm_object_utils(gaussian_blur_base_seq)
    `uvm_declare_p_sequencer(gaussian_blur_sequencer)
+
    gaussian_blur_seq_item req_item;
+   gaussian_blur_reg_block ral;
 
    function new(string name = "gaussian_blur_base_seq");
       super.new(name);
    endfunction
+
 
    // objections are raised in pre_body
    virtual task pre_body();
@@ -36,51 +39,200 @@ class gaussian_blur_base_seq extends uvm_sequence#(gaussian_blur_seq_item);
         phase.drop_objection(this, {"Completed sequence '", get_full_name(), "'"});
    endtask : post_body
 
+   virtual task pre_start();
+        super.pre_start();
+        if (ral == null)
+            `uvm_fatal("NO_RAL", "Register model not assigned")
+   endtask
+
+   task write_reg(
+      uvm_reg rg,
+      uvm_reg_data_t data
+   );
+
+      uvm_status_e status;
+
+      rg.write(
+         status,
+         data,
+         .path(UVM_FRONTDOOR),
+         .parent(this)
+      );
+
+      if (status != UVM_IS_OK)
+         `uvm_fatal("REG_WRITE",
+                     {"Write failed: ", rg.get_name()})
+
+    endtask
+
+    task read_reg(
+      uvm_reg rg,
+      output uvm_reg_data_t data
+   );
+
+      uvm_status_e status;
+
+      rg.read(
+         status,
+         data,
+         .path(UVM_FRONTDOOR),
+         .parent(this)
+      );
+
+      if (status != UVM_IS_OK)
+         `uvm_fatal("REG_READ",
+                    {"Read failed: ", rg.get_name()})
+
+   endtask
+
+   task wait_ready(
+      bit expected,
+      int unsigned max_reads = 1000000
+   );
+
+      uvm_reg_data_t data;
+
+      repeat (max_reads) begin
+
+         read_reg(ral.ready_reg, data);
+
+         if (data[0] === expected)
+               return;
+
+      end
+
+      `uvm_fatal("READY_TIMEOUT",
+         $sformatf(
+               "READY did not become %0b after %0d reads",
+               expected,
+               max_reads
+         )
+      )
+
+   endtask
+
 endclass : gaussian_blur_base_seq
+
+class configure_seq extends gaussian_blur_base_seq;
+
+   `uvm_object_utils(configure_seq)
+
+   function new(string name = "configure_seq");
+     super.new(name);
+   endfunction
+
+   virtual task body();
+
+      write_reg(ral.img_width, p_sequencer.cfg.img_width);
+      write_reg(ral.img_height, p_sequencer.cfg.img_height);
+
+      write_reg(ral.offset_up, p_sequencer.cfg.img_offset_up);
+      write_reg(ral.offset_down, p_sequencer.cfg.img_offset_down);
+
+      write_reg(ral.img_per_octave, p_sequencer.cfg.num_img_per_oct);
+
+   endtask
+
+endclass
+
+class reset_seq extends gaussian_blur_base_seq;
+
+   `uvm_object_utils(reset_seq)
+
+   function new(string name = "reset_seq");
+      super.new(name);
+   endfunction
+
+   virtual task body();
+
+      write_reg(ral.start_reg, 0);
+
+      write_reg(ral.reset_reg, 1);
+
+      wait_ready(1);
+
+      write_reg(ral.reset_reg, 0);
+
+      `uvm_info("RESET_SEQ",
+               "Accelerator reset completed",
+               UVM_MEDIUM)
+
+   endtask
+
+endclass
+
+class start_seq extends gaussian_blur_base_seq;
+
+   `uvm_object_utils(start_seq)
+
+   function new(string name = "start_seq");
+     super.new(name);
+   endfunction
+
+   virtual task body();
+
+      wait_ready(1);
+
+      write_reg(ral.start_reg, 1);
+
+      wait_ready(0);
+
+      write_reg(ral.start_reg, 0);
+
+      wait_ready(1);
+
+      `uvm_info("START_SEQ",
+               "Gaussian blur completed",
+               UVM_MEDIUM)
+
+   endtask
+
+endclass
 
 class gaussian_blur_seq extends gaussian_blur_base_seq;
 
    `uvm_object_utils(gaussian_blur_seq)
-   `uvm_declare_p_sequencer(gaussian_blur_sequencer)
+
+   rand bit [15:0] width;
+   rand bit [15:0] height;
+   rand bit [15:0] offset_up;
+   rand bit [15:0] offset_down;
+   rand bit [15:0] img_per_octave;
 
    function new(string name = "gaussian_blur_seq");
       super.new(name);
    endfunction
 
-  virtual task body();
-      req_item = gaussian_blur_seq_item::type_id::create("req_item");
-      if (req_item == null) begin
-         `uvm_fatal("REQ_ITEM_NULL", "Req_item is null!")
-      end
-      $display("\nStarting AXI initialization...\n");
-      program_regs(RESET_REG_OFFSET, 32'd1);
-      $display("\nAXI initialization finished!\n");
+   virtual task body();
+
+      configure_seq cfg_seq;
+      reset_seq     rst_seq;
+      start_seq     run_seq;
+
+      cfg_seq = configure_seq::type_id::create("cfg_seq");
+      rst_seq = reset_seq::type_id::create("rst_seq");
+      run_seq = start_seq::type_id::create("run_seq");
+
+      cfg_seq.ral = ral;
+      rst_seq.ral = ral;
+      run_seq.ral = ral;
+
+      // Initialize the accelerator.
+      rst_seq.start(p_sequencer, this);
+
+      // Configure the accelerator.
+      cfg_seq.start(p_sequencer, this);
+
       $display("\nLoading image part begins...\n");
       load_image_part();
-      $display("\nImage part loaded!\n");
-      $display("\nSetting image parameters...\n\n");
-      program_regs(IMG_WIDTH_REG_OFFSET, p_sequencer.cfg.img_width);
-      program_regs(IMG_HEIGHT_REG_OFFSET, p_sequencer.cfg.img_height);
-      program_regs(IMG_OFFSET_UP_REG_OFFSET, p_sequencer.cfg.img_offset_up);
-      program_regs(IMG_OFFSET_DOWN_REG_OFFSET, p_sequencer.cfg.img_offset_down);
-      program_regs(NUM_IMG_OCT_REG_OFFSET, p_sequencer.cfg.num_img_per_oct);
-      $display("\nImage parameters set!\n");
-      $display("\nStarting gaussian blur...\n");
-      program_regs(START_REG_OFFSET, 32'd1);
-      $display("\nGaussian blur started!\n");
+
+      // Execute Gaussian blur.
+      run_seq.start(p_sequencer, this);
+
       $display("\nReading results from bram\n");
       read_back();
-      $display("\nFinished reading results from bram\n");
-   endtask : body
 
-   virtual task program_regs(logic [4:0] addr, logic [31:0] data);
-      `uvm_do_with(req_item, {
-         req_item.bram_axi_ctrl == 1; 
-         req_item.s00_axi_awaddr == AXI_BASE+addr; 
-         req_item.s00_axi_wdata == data;
-      });
-      //`uvm_fatal("AXI_WRITE_FAILED", $sformatf("AXI write for register %0h failed with data %0h", addr, data));
-   endtask : program_regs
+   endtask
 
    virtual task load_image_part();
       for (int i = 0 ; i < p_sequencer.cfg.img_width*p_sequencer.cfg.img_height/2 ; i++)
@@ -104,7 +256,7 @@ class gaussian_blur_seq extends gaussian_blur_base_seq;
    endtask : load_image_part
 
    virtual task read_back();
-      for (int i = 0 ; i < p_sequencer.cfg.img_width*(p_sequencer.cfg.img_height - p_sequencer.cfg.img_offset_up - p_sequencer.cfg.img_offset_down)/2 + 1 ; i++)
+      for (int i = 0 ; i < p_sequencer.cfg.img_width*(p_sequencer.cfg.img_height - p_sequencer.cfg.img_offset_up - p_sequencer.cfg.img_offset_down)/2  ; i++)
          begin
             `uvm_do_with(req_item,{   
                req_item.bram_axi_ctrl == 0;    

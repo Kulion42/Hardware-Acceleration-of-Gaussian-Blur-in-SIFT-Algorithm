@@ -20,8 +20,24 @@ class gaussian_blur_driver extends uvm_driver#(gaussian_blur_seq_item);
     endfunction : connect_phase
         
     task main_phase(uvm_phase phase);
-   
-      forever begin
+
+    vif.s00_axi_awaddr  = '0;
+    vif.s00_axi_awprot  = '0;
+    vif.s00_axi_awvalid = 0;
+
+    vif.s00_axi_wdata   = '0;
+    vif.s00_axi_wstrb   = '0;
+    vif.s00_axi_wvalid  = 0;
+
+    vif.s00_axi_bready  = 0;
+
+    vif.s00_axi_araddr  = '0;
+    vif.s00_axi_arprot  = '0;
+    vif.s00_axi_arvalid = 0;
+
+    vif.s00_axi_rready  = 0;
+
+    forever begin
 		@(posedge vif.clk);	 
 		if (vif.rst)
 		begin
@@ -32,164 +48,101 @@ class gaussian_blur_driver extends uvm_driver#(gaussian_blur_seq_item);
         //$display("bram_axi_ctrl = %d", req.bram_axi_ctrl);
         
         if (req.bram_axi_ctrl == 0) begin
-            //BRAM           
-            vif.main_bram_a_en_i = req.main_bram_a_en_i;
-            vif.main_bram_a_we_i = req.main_bram_a_we_i;
-            vif.main_bram_a_addr_i = req.main_bram_a_addr_i;
+            //BRAM     
+            @(negedge vif.clk);      
+            vif.main_bram_a_en_i    = req.main_bram_a_en_i;
+            vif.main_bram_a_we_i    = req.main_bram_a_we_i;
+            vif.main_bram_a_addr_i  = req.main_bram_a_addr_i;
             vif.main_bram_a_wdata_i = req.main_bram_a_wdata_i;
-            
+            @(posedge vif.clk);
+            @(negedge vif.clk);
+            vif.main_bram_a_en_i = 0;
+            vif.main_bram_a_we_i = 0;
             //$display("Data sent to bram");
         end
         else begin
-            //REGISTERS IN AXI CTRL
-            vif.s00_axi_awaddr = req.s00_axi_awaddr;
-            vif.s00_axi_wdata = req.s00_axi_wdata;
-            vif.s00_axi_wstrb = 4'b1111;
-            vif.s00_axi_awvalid = 1'b1;
-            vif.s00_axi_wvalid = 1'b1;
-            vif.s00_axi_bready = 1'b1;
-            
-            @(posedge vif.clk iff vif.s00_axi_awready);
-            @(posedge vif.clk iff !vif.s00_axi_awready);
-            #20
-            vif.s00_axi_awvalid = 1'b0;
-            vif.s00_axi_awaddr = 1'b0;
-            vif.s00_axi_wdata = 1'b0;
-            vif.s00_axi_wvalid = 1'b0;
-            vif.s00_axi_wstrb = 4'b0000;
-            
-            @(posedge vif.clk iff !vif.s00_axi_bvalid);
-            #20
-            vif.s00_axi_bready = 1'b0;
-            if (req.s00_axi_awaddr == AXI_BASE+START_REG_OFFSET)
-                $display("Start sent to AXI Lite registers");
-            else if (req.s00_axi_awaddr == AXI_BASE+RESET_REG_OFFSET)
-                $display("Reset sent to AXI Lite registers");    
-            else if (req.s00_axi_awaddr == AXI_BASE+IMG_WIDTH_REG_OFFSET)
-                $display("Image width sent to AXI Lite registers");
-            else if (req.s00_axi_awaddr == AXI_BASE+IMG_HEIGHT_REG_OFFSET)
-                $display("Image height sent to AXI Lite registers");
-            else if (req.s00_axi_awaddr == AXI_BASE+IMG_OFFSET_UP_REG_OFFSET)
-                $display("Image offset_up sent to AXI Lite registers");    
-            else if (req.s00_axi_awaddr == AXI_BASE+IMG_OFFSET_DOWN_REG_OFFSET)
-                $display("Image offset_down sent to AXI Lite registers");
-            else if (req.s00_axi_awaddr == AXI_BASE+NUM_IMG_OCT_REG_OFFSET)
-                $display("Image  scale per octave sent to AXI Lite registers");
-            else    
-                $display("Data sent to AXI Lite registers");  
-              
-            //Waiting for ready
-            if(req.s00_axi_awaddr == AXI_BASE + START_REG_OFFSET && req.s00_axi_wdata == 1)
-                    begin
-                        $display("\nEntering final detection...\n");
-                        vif.s00_axi_arprot = 3'b000;
-                        vif.s00_axi_araddr = AXI_BASE + READY_REG_OFFSET;
-                        vif.s00_axi_arvalid = 1'b1;
-                        vif.s00_axi_rready  = 1'b1; 
+            case (req.axi_op)
+                AXI_WRITE: begin
+                    //AXI write
+                    @(negedge vif.clk);
+                    vif.s00_axi_awaddr  = req.s00_axi_awaddr;
+                    vif.s00_axi_awprot  = 0;
+                    vif.s00_axi_awvalid = 1;
+                    vif.s00_axi_wdata   = req.s00_axi_wdata;
+                    vif.s00_axi_wstrb   = req.s00_axi_wstrb;
+                    vif.s00_axi_wvalid  = 1;
+                    vif.s00_axi_bready  = 1;
+                                    // Address and data channels are independent.
+                    fork
+                        begin
+                            do begin
+                                @(posedge vif.clk);
+                            end while (!vif.s00_axi_awready);
 
-                        @(posedge vif.clk iff vif.s00_axi_arready == 0);
-                        @(posedge vif.clk iff vif.s00_axi_arready == 1);
-            
+                            @(negedge vif.clk);
+                            vif.s00_axi_awvalid = 0;
+                        end
 
-                        vif.s00_axi_araddr = 5'd0;
-                        vif.s00_axi_arvalid = 1'b0;
-                        vif.s00_axi_rready = 1'b0;
+                        begin
+                            do begin
+                                @(posedge vif.clk);
+                            end while (!vif.s00_axi_wready);
 
-                        wait(vif.s00_axi_rdata == 0)
+                            @(negedge vif.clk);
+                            vif.s00_axi_wvalid = 0;
+                        end
 
-                            $display("\nSystem on the go!\n");
-                            vif.s00_axi_awaddr = AXI_BASE + START_REG_OFFSET;
-                            vif.s00_axi_wdata = 32'd0;
-                            vif.s00_axi_wstrb = 4'b1111;
-                            vif.s00_axi_awvalid = 1'b1;
-                            vif.s00_axi_wvalid = 1'b1;
-                            vif.s00_axi_bready = 1'b1;
-                    
-                            @(posedge vif.clk iff vif.s00_axi_awready);
-                            @(posedge vif.clk iff !vif.s00_axi_awready);
-                            #20
-                            
-                            vif.s00_axi_awvalid = 1'b0;
-                            vif.s00_axi_awaddr = 1'b0;
-                            vif.s00_axi_wdata = 1'b0;
-                            vif.s00_axi_wvalid = 1'b0;
-                            vif.s00_axi_wstrb = 4'b0000;
-                    
-                            @(posedge vif.clk iff !vif.s00_axi_bvalid); 
-                            #20
-                            vif.s00_axi_bready = 1'b0;
-                            $display("\nStart signal taken down! \n");
-                            //////////////////////////////////////////////////////
-                            $display("\nWaiting for an IP to finish...\n");
-                            #20
-                            vif.s00_axi_arprot = 3'b000;
-                            vif.s00_axi_araddr = AXI_BASE + READY_REG_OFFSET;
-                            vif.s00_axi_arvalid = 1'b1;
-                            vif.s00_axi_rready  = 1'b1;  
+                        begin
+                            do begin
+                                @(posedge vif.clk);
+                            end while (!vif.s00_axi_bvalid);
 
-                            @(posedge vif.clk iff vif.s00_axi_arready == 0);
-                            @(posedge vif.clk iff vif.s00_axi_arready == 1);
-            
-                            wait(vif.s00_axi_rdata == 1)
-                            vif.s00_axi_araddr = 5'd0;
-                            vif.s00_axi_arvalid = 1'b0;
+                            req.s00_axi_bresp = vif.s00_axi_bresp;
 
-                            
+                            @(negedge vif.clk);
+                            vif.s00_axi_bready = 0;
+                        end
+                    join
+                end
+                AXI_READ: begin
+                    //AXI read
+                    @(negedge vif.clk);
+                    vif.s00_axi_araddr  = req.s00_axi_araddr;
+                    vif.s00_axi_arprot  = 0;
+                    vif.s00_axi_arvalid = 1;
+                    vif.s00_axi_rready  = 1;
+                    fork
+                        begin
+                            do begin
+                                @(posedge vif.clk);
+                            end while (!vif.s00_axi_arready);
 
-                            $display("\nDUT finished! \n");
+                            @(negedge vif.clk);
+                            vif.s00_axi_arvalid = 0;
+                        end
 
-                    end   
+                        begin
+                            do begin
+                                @(posedge vif.clk);
+                            end while (!vif.s00_axi_rvalid);
 
+                            req.s00_axi_rdata = vif.s00_axi_rdata;
+                            req.s00_axi_rresp = vif.s00_axi_rresp;
 
-                    if(req.s00_axi_awaddr == AXI_BASE + RESET_REG_OFFSET && req.s00_axi_wdata == 32'd1)
-                    begin
-
-                        $display("\nWaiting for a ready on the initialization... \n");
-                        vif.s00_axi_arprot = 3'b000;
-                        vif.s00_axi_araddr = AXI_BASE + READY_REG_OFFSET;
-                        vif.s00_axi_arvalid = 1'b1;
-                        vif.s00_axi_rready  = 1'b1; 
-
-                        @(posedge vif.clk iff vif.s00_axi_arready == 0);
-                        @(posedge vif.clk iff vif.s00_axi_arready == 1);
-            
-
-                        vif.s00_axi_araddr = 5'd0;
-                        vif.s00_axi_arvalid = 1'b0;
-                        
-                        wait(vif.s00_axi_rdata == 1)
-                        
-                            $display("\nReset detected!\n");
-                            vif.s00_axi_awaddr = AXI_BASE + RESET_REG_OFFSET;
-                            vif.s00_axi_wdata = 32'd0;
-                            vif.s00_axi_wstrb = 4'b1111;
-                            vif.s00_axi_awvalid = 1'b1;
-                            vif.s00_axi_wvalid = 1'b1;
-                            vif.s00_axi_bready = 1'b1;
-                    
-                            @(posedge vif.clk iff vif.s00_axi_awready);
-                            @(posedge vif.clk iff !vif.s00_axi_awready);
-                            @(posedge vif.clk);
-                            
-                            vif.s00_axi_awvalid = 1'b0;
-                            vif.s00_axi_awaddr = 1'b0;
-                            vif.s00_axi_wdata = 1'b0;
-                            vif.s00_axi_wvalid = 1'b0;
-                            vif.s00_axi_wstrb = 4'b0000;
-                    
-                            @(posedge vif.clk iff !vif.s00_axi_bvalid); 
-                            @(posedge vif.clk);
-                            vif.s00_axi_bready = 1'b0;
-                            $display("\nReset signal taken down! \n");
-
-                        //vif.s00_axi_rready = 1'b0;
-
-                    end
-                    $display("Axi Lite transaction completed! \n");
-                end    
-            seq_item_port.item_done();
+                            @(negedge vif.clk);
+                            vif.s00_axi_rready = 0;
+                        end
+                    join
+                end
+                default: begin
+                    `uvm_fatal("AXI_OP_NOT_IMPLEMENTED", $sformatf("AXI operation %0d is not implemented in driver", req.axi_op));
+                end
+            endcase
 		end
-      end
+        
+        seq_item_port.item_done();
+    end
+    end
    endtask : main_phase
 endclass : gaussian_blur_driver
 

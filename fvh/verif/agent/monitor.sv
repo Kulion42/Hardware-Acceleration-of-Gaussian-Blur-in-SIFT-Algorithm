@@ -47,11 +47,10 @@ class gaussian_blur_monitor extends uvm_monitor;
     endfunction : connect_phase
    
     task main_phase(uvm_phase phase);
-        @(posedge vif.clk)
-        wait(vif.s00_axi_rdata == 0)
-        wait(vif.s00_axi_rdata == 1)
-        wait(vif.s00_axi_rdata == 0)
-        wait(vif.s00_axi_rdata == 1)
+
+        bit pending_read = 0;
+
+        logic [$bits(vif.main_bram_a_addr_i)-1:0] pending_addr;
         
         fd = $fopen(cfg.tag, "w+");
         if (fd) 
@@ -67,29 +66,47 @@ class gaussian_blur_monitor extends uvm_monitor;
             if (curr_it == null) begin
                 `uvm_fatal("CURR_IT_NULL", "Curr_it is null!")
             end
-            if(vif.s00_axi_rdata == 1 && vif.s00_axi_araddr == 0 && vif.main_bram_a_addr_i > 0)
-            begin
-                //COLLECT COVERAGE
-                //bram_cover.sample();
-                `uvm_info(get_type_name(), $sformatf("[Monitor] Gathering information..."), UVM_MEDIUM);
-                
-                curr_it.main_bram_a_addr_i = vif.main_bram_a_addr_i - 4;
+                     // Collect response from the previous
+            // clock cycle's BRAM read request.
+
+            if (pending_read) begin
+
+                curr_it = gaussian_blur_seq_item::type_id::create( "curr_it", this);
+
+                curr_it.main_bram_a_addr_i = pending_addr;
+
                 curr_it.main_bram_a_rdata_o = vif.main_bram_a_rdata_o;
-                
-                //MAIN BRAM READING      
-                
-                if (fd) begin                  
-                    tmp = vif.main_bram_a_rdata_o;
-                    tmp1 = (tmp >> 16) & 16'hffff;
-                    tmp2 = tmp & 16'hffff;
-                    $fdisplay(fd, "%0d\t%0d", tmp1, tmp2);
-                end 
+                $fdisplay(
+                        fd,
+                        "%0d\t%0d",
+                        curr_it.main_bram_a_rdata_o[31:16],
+                        curr_it.main_bram_a_rdata_o[15:0]
+                 );
                 item_collected_port.write(curr_it);
-            end 
+
+            end
+
+            // Capture the current read request.
+            pending_read = vif.main_bram_a_en_i && (vif.main_bram_a_we_i == '0);
+
+            if (pending_read) begin
+                pending_addr = vif.main_bram_a_addr_i;
+
+            end
         end
         end
-        $fclose(fd);    
-   endtask 
+      //  $fclose(fd);    
+   endtask : main_phase
+
+   function void final_phase(uvm_phase phase);
+        super.final_phase(phase);
+
+    if (fd) begin
+
+        $fclose(fd);
+        fd = 0;
+    end
+    endfunction
 
 endclass : gaussian_blur_monitor
 
